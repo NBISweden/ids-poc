@@ -1,0 +1,17 @@
+{
+  "ngi": {
+    "display_name": "NGI (National Genomics Infrastructure)",
+    "base_url": "http://adaptor-ngi:8000",
+    "api_key": "devkey-ngi"
+  },
+  "nbis": {
+    "display_name": "NBIS (National Bioinformatics Infrastructure Sweden)",
+    "base_url": "http://adaptor-nbis:8000",
+    "api_key": "devkey-nbis"
+  },
+  "cg": {
+    "display_name": "Clinical Genomics",
+    "base_url": "http://adaptor-cg:8000",
+    "api_key": "devkey-cg"
+  }
+}

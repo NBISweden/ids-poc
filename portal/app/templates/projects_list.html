@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Projects · SLLID Portal{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+  <h1 class="text-xl font-semibold">
+    {% if user.is_employee() %}All SLL projects{% else %}Your projects{% endif %}
+  </h1>
+</div>
+
+{% if not rows %}
+<div class="bg-white border border-slate-200 rounded-xl p-8 text-center text-slate-500">
+  No projects to show yet.
+  {% if user.is_employee() %}
+  <a href="/projects/new" class="text-indigo-600 hover:underline">Create the first one &rarr;</a>
+  {% endif %}
+</div>
+{% else %}
+<div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden">
+  <table class="w-full text-sm">
+    <thead class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wide">
+      <tr>
+        <th class="text-left px-4 py-3 font-medium">SLLID</th>
+        <th class="text-left px-4 py-3 font-medium">Title</th>
+        <th class="text-left px-4 py-3 font-medium">Status</th>
+        <th class="text-left px-4 py-3 font-medium">Subunits</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-slate-100">
+      {% for project, merged in rows %}
+      <tr class="hover:bg-slate-50 cursor-pointer" onclick="window.location='/projects/{{ project.sllid }}'">
+        <td class="px-4 py-3 font-mono text-indigo-700">
+          <a href="/projects/{{ project.sllid }}" class="hover:underline">{{ project.sllid }}</a>
+        </td>
+        <td class="px-4 py-3">
+          {{ merged.fields.title[0] or "—" }}
+        </td>
+        <td class="px-4 py-3">
+          {% set status = merged.fields.status[0] %}
+          {% if status %}
+          <span class="inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-100">
+            {{ status }}
+          </span>
+          {% else %}
+          <span class="text-slate-400">—</span>
+          {% endif %}
+        </td>
+        <td class="px-4 py-3 text-slate-500">
+          {{ project.links|length }} linked
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-slate-50">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{% block title %}SLLID Portal{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/htmx.org@1.9.12"></script>
+  <link rel="icon" href="data:," />
+</head>
+<body class="h-full min-h-screen text-slate-800">
+  <nav class="bg-indigo-700 text-white px-6 py-3 flex items-center justify-between shadow-md">
+    <a href="/projects" class="font-semibold text-lg tracking-tight">
+      SciLifeLab <span class="text-indigo-200 font-normal">·</span> SLLID Portal
+    </a>
+    {% if user %}
+    <div class="flex items-center gap-4 text-sm">
+      <span class="text-indigo-100">
+        {{ user.display_name }}
+        <span class="text-indigo-300">
+          ({{ user.role }}{% if user.subunit %} · {{ user.subunit.display_name }}{% endif %})
+        </span>
+      </span>
+      {% if user.is_employee() %}
+      <a href="/projects/new" class="bg-white/10 hover:bg-white/20 transition px-3 py-1.5 rounded-md font-medium">
+        + New project
+      </a>
+      {% endif %}
+      <form action="/logout" method="post">
+        <button class="bg-white/10 hover:bg-white/20 transition px-3 py-1.5 rounded-md font-medium">
+          Log out
+        </button>
+      </form>
+    </div>
+    {% endif %}
+  </nav>
+  <main class="max-w-5xl mx-auto px-6 py-8">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="max-w-5xl mx-auto px-6 pb-8 text-xs text-slate-400">
+    Proof of concept &mdash; adaptor data is static demo data, not a real PMS.
+  </footer>
+</body>
+</html>

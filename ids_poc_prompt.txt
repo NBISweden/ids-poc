@@ -1,0 +1,14 @@
+Hi, i want to create a umbrella project portal for SciLifeLab. The idea is that there should be a SLLID (SciLifeLab ID) that can connect the local project of subunits together. The subunits are all running their own project management systems, and have their own local identifiers for their projects.
+
+My idea is that there should be a small web server running a portal where both customers and employees can login and see information about their project from all subunits that are working with it. Perhaps emplyees will see additional info about the project compared to the customer view, and only emplyees will have write access to the data. 
+
+My initial idea would be that the portal only knows about the SLLID and a key:value mapping for subunit:subunitlocalid. From that it can fetch data about the project from the respective subunit PMS api. Preferably each subunit would run a small dockerized API server (fastapi or whatever is cool nowadays), which has a set of endpoints the portal has to have (like title, description, asignees, PI), and then each subunit can write the subsequent API requests to their specific PMS api, as well as keeping the api key local to the subunit.
+
+
+The employees of a subunit would have to be able to login to the portal and be able to create a new SLL project, where they can then add which local identifier at their subunit to should map to. Later on when a employee of another subunit starts working on the project it can add their subunit's local identifier to the list.
+
+So a use-case is that a customer logs in and sees a list of SLLIDs they are connected to \ a part of. If they click on a SLLID they should see more detailed info about the project, like the status of the project for each subunit that is connected to it, etc. An issue is that subunits might have different titles for projects, and/or different descriptions. Perhaps this can be solved by each SLL project having a priority list of which platform's info it should use. If the info is not available from the most prioritized project it will use it from the next in line.
+
+Could you create this portal using modern infrastructure, as a proof of concept, so it does not need production ready databases etc. Sqlite is fine for now, but it would be nice to easily switch backends in the future. And make the portal not look horrible. And everything dockerized.
+
+For now, the dockerized adaptor api server could just return static values and we'll focus on writing the subsequent api requests later on

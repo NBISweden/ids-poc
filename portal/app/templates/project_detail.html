@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}{{ project.sllid }} · SLLID Portal{% endblock %}
+{% block content %}
+
+{% set linked_subunit_keys = project.links|map(attribute='subunit.key')|list %}
+
+<div class="mb-6">
+  <div class="flex items-baseline gap-3">
+    <h1 class="text-xl font-semibold font-mono text-indigo-700">{{ project.sllid }}</h1>
+    {% if merged.fields.status[0] %}
+    <span class="inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-100">
+      {{ merged.fields.status[0] }}
+    </span>
+    {% endif %}
+  </div>
+  <a href="/projects" class="text-sm text-slate-500 hover:underline">&larr; back to projects</a>
+</div>
+
+<div class="bg-white border border-slate-200 rounded-xl shadow-sm p-6 mb-6">
+  <h2 class="text-lg font-semibold mb-1">
+    {{ merged.fields.title[0] or "(no title available)" }}
+    {% if merged.fields.title[1] %}
+    <span class="text-xs font-normal text-slate-400">via {{ merged.fields.title[1] }}</span>
+    {% endif %}
+  </h2>
+  <p class="text-slate-600 mb-4">
+    {{ merged.fields.description[0] or "No description available from any linked subunit." }}
+    {% if merged.fields.description[1] %}
+    <span class="text-xs font-normal text-slate-400">via {{ merged.fields.description[1] }}</span>
+    {% endif %}
+  </p>
+
+  <dl class="grid grid-cols-2 gap-4 text-sm">
+    <div>
+      <dt class="text-slate-400 uppercase text-xs tracking-wide">PI</dt>
+      <dd>
+        {{ merged.fields.pi[0] or "—" }}
+        {% if merged.fields.pi[1] %}<span class="text-xs text-slate-400"> via {{ merged.fields.pi[1] }}</span>{% endif %}
+      </dd>
+    </div>
+    <div>
+      <dt class="text-slate-400 uppercase text-xs tracking-wide">Assignees</dt>
+      <dd>
+        {{ merged.fields.assignees[0]|join(", ") if merged.fields.assignees[0] else "—" }}
+        {% if merged.fields.assignees[1] %}<span class="text-xs text-slate-400"> via {{ merged.fields.assignees[1] }}</span>{% endif %}
+      </dd>
+    </div>
+  </dl>
+</div>
+
+<div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden mb-6">
+  <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+    <h3 class="font-medium text-sm">Linked subunits <span class="text-slate-400 font-normal">(priority order, top wins on conflicts)</span></h3>
+  </div>
+  <table class="w-full text-sm">
+    <thead class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wide">
+      <tr>
+        <th class="text-left px-4 py-2 font-medium">#</th>
+        <th class="text-left px-4 py-2 font-medium">Subunit</th>
+        <th class="text-left px-4 py-2 font-medium">Local id</th>
+        <th class="text-left px-4 py-2 font-medium">Status</th>
+        <th class="text-left px-4 py-2 font-medium">Availability</th>
+        {% if user.is_employee() %}<th class="px-4 py-2"></th>{% endif %}
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-slate-100">
+      {% for snap in merged.snapshots %}
+      <tr>
+        <td class="px-4 py-2 text-slate-400">{{ loop.index }}</td>
+        <td class="px-4 py-2 font-medium">{{ snap.subunit_display_name }}</td>
+        <td class="px-4 py-2 font-mono text-xs text-slate-600">
+          {% if user.is_employee() %}{{ snap.local_id }}{% else %}&mdash;{% endif %}
+        </td>
+        <td class="px-4 py-2">{{ snap.data.status or "—" }}</td>
+        <td class="px-4 py-2">
+          {% if snap.available %}
+          <span class="text-emerald-600 text-xs font-medium">● reachable</span>
+          {% else %}
+          <span class="text-red-500 text-xs font-medium">● unavailable</span>
+          {% endif %}
+        </td>
+        {% if user.is_employee() %}
+        <td class="px-4 py-2 text-right whitespace-nowrap">
+          <form method="post" action="/projects/{{ project.sllid }}/links/{{ snap.link_id }}/move" class="inline">
+            <input type="hidden" name="direction" value="up" />
+            <button class="text-slate-400 hover:text-indigo-600 px-1" title="raise priority" {% if loop.first %}disabled{% endif %}>↑</button>
+          </form>
+          <form method="post" action="/projects/{{ project.sllid }}/links/{{ snap.link_id }}/move" class="inline">
+            <input type="hidden" name="direction" value="down" />
+            <button class="text-slate-400 hover:text-indigo-600 px-1" title="lower priority" {% if loop.last %}disabled{% endif %}>↓</button>
+          </form>
+          {% if user.subunit and user.subunit.key == snap.subunit_key %}
+          <form method="post" action="/projects/{{ project.sllid }}/links/{{ snap.link_id }}/delete" class="inline"
+                onsubmit="return confirm('Remove your subunit\'s link to this project?')">
+            <button class="text-slate-400 hover:text-red-600 px-1" title="remove link">✕</button>
+          </form>
+          {% endif %}
+        </td>
+        {% endif %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  {% if user.is_employee() and user.subunit and user.subunit.key not in linked_subunit_keys %}
+  <form method="post" action="/projects/{{ project.sllid }}/links" class="flex items-center gap-2 px-4 py-3 border-t border-slate-100 bg-slate-50">
+    <span class="text-sm text-slate-600">Link your subunit ({{ user.subunit.display_name }}) with local id:</span>
+    <input name="local_id" required placeholder="local id" class="rounded-md border border-slate-300 px-2 py-1 text-sm flex-1 max-w-xs" />
+    <button class="bg-indigo-600 hover:bg-indigo-700 transition text-white text-sm font-medium rounded-md px-3 py-1.5">Add</button>
+  </form>
+  {% endif %}
+</div>
+
+{% if user.is_employee() %}
+<div class="bg-white border border-slate-200 rounded-xl shadow-sm p-4 mb-6">
+  <h3 class="font-medium text-sm mb-2">Grant a customer access to this SLLID</h3>
+  <form method="post" action="/projects/{{ project.sllid }}/customers" class="flex items-center gap-2">
+    <input name="customer_username" required placeholder="customer username"
+           class="rounded-md border border-slate-300 px-2 py-1 text-sm" />
+    <button class="bg-slate-700 hover:bg-slate-800 transition text-white text-sm font-medium rounded-md px-3 py-1.5">Grant access</button>
+  </form>
+</div>
+
+<div class="bg-white border border-slate-200 rounded-xl shadow-sm p-4">
+  <h3 class="font-medium text-sm mb-3 text-slate-500">Raw per-subunit data (employee view)</h3>
+  <div class="grid gap-4 md:grid-cols-2">
+    {% for snap in merged.snapshots %}
+    <div class="border border-slate-100 rounded-lg p-3 text-xs">
+      <div class="font-medium mb-1">{{ snap.subunit_display_name }} &middot; {{ snap.local_id }}</div>
+      {% if snap.available %}
+      <pre class="whitespace-pre-wrap text-slate-600">{{ snap.data|tojson(indent=2) }}</pre>
+      {% else %}
+      <div class="text-red-500">Adaptor unavailable or project not found at this subunit.</div>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+{% endblock %}

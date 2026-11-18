@@ -1,0 +1,42 @@
+services:
+  adaptor-ngi:
+    build: ./adaptor
+    environment:
+      SUBUNIT_NAME: ngi
+      ADAPTOR_API_KEY: devkey-ngi
+    expose:
+      - "8000"
+
+  adaptor-nbis:
+    build: ./adaptor
+    environment:
+      SUBUNIT_NAME: nbis
+      ADAPTOR_API_KEY: devkey-nbis
+    expose:
+      - "8000"
+
+  adaptor-cg:
+    build: ./adaptor
+    environment:
+      SUBUNIT_NAME: cg
+      ADAPTOR_API_KEY: devkey-cg
+    expose:
+      - "8000"
+
+  portal:
+    build: ./portal
+    ports:
+      - "8000:8000"
+    environment:
+      SECRET_KEY: dev-secret-change-me
+      DATABASE_URL: sqlite:////data/portal.db
+      SUBUNITS_CONFIG_PATH: /app/subunits_config.json
+    volumes:
+      - portal_data:/data
+    depends_on:
+      - adaptor-ngi
+      - adaptor-nbis
+      - adaptor-cg
+
+volumes:
+  portal_data:

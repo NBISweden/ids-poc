@@ -1,0 +1,118 @@
+"""
+Data model for the portal.
+
+The portal intentionally stores almost nothing about each project besides
+the SLLID and the key:value mapping of subunit -> local id (ProjectLink).
+Everything else (title, description, PI, status, assignees) is fetched live
+from each subunit's adaptor API at request time - see services/merge.py.
+"""
+
+import datetime
+import enum
+
+from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .database import Base
+
+
+class Role(str, enum.Enum):
+    EMPLOYEE = "employee"
+    CUSTOMER = "customer"
+
+
+class Subunit(Base):
+    """A SciLifeLab subunit known to the portal, and how to reach its adaptor API."""
+
+    __tablename__ = "subunits"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(128))
+    base_url: Mapped[str] = mapped_column(String(256))
+    api_key: Mapped[str] = mapped_column(String(128))
+
+    links: Mapped[list["ProjectLink"]] = relationship(back_populates="subunit")
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    username: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(256))
+    display_name: Mapped[str] = mapped_column(String(128))
+    role: Mapped[str] = mapped_column(String(16))  # Role.EMPLOYEE / Role.CUSTOMER
+
+    # Only set for employees: which subunit they belong to (and may write data for).
+    subunit_id: Mapped[int | None] = mapped_column(ForeignKey("subunits.id"), nullable=True)
+    subunit: Mapped["Subunit | None"] = relationship()
+
+    def is_employee(self) -> bool:
+        return self.role == Role.EMPLOYEE.value
+
+    def is_customer(self) -> bool:
+        return self.role == Role.CUSTOMER.value
+
+
+class Project(Base):
+    """A SciLifeLab-wide ('umbrella') project, identified by its SLLID."""
+
+    __tablename__ = "projects"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sllid: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime, default=datetime.datetime.utcnow
+    )
+    created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    created_by: Mapped["User"] = relationship()
+
+    links: Mapped[list["ProjectLink"]] = relationship(
+        back_populates="project",
+        order_by="ProjectLink.priority",
+        cascade="all, delete-orphan",
+    )
+    customer_grants: Mapped[list["ProjectCustomer"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
+
+
+class ProjectLink(Base):
+    """One subunit's local identifier for a SLL project, with its merge priority.
+
+    Lower `priority` wins: when building the merged view of a project, the
+    portal walks links in ascending priority order and takes the first
+    non-null value it finds for each field.
+    """
+
+    __tablename__ = "project_links"
+    __table_args__ = (UniqueConstraint("project_id", "subunit_id", name="uq_project_subunit"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
+    subunit_id: Mapped[int] = mapped_column(ForeignKey("subunits.id"))
+    local_id: Mapped[str] = mapped_column(String(128))
+    priority: Mapped[int] = mapped_column(Integer, default=0)
+    added_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    added_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime, default=datetime.datetime.utcnow
+    )
+
+    project: Mapped["Project"] = relationship(back_populates="links")
+    subunit: Mapped["Subunit"] = relationship(back_populates="links")
+    added_by: Mapped["User"] = relationship()
+
+
+class ProjectCustomer(Base):
+    """Grants a customer user visibility into a given SLL project."""
+
+    __tablename__ = "project_customers"
+    __table_args__ = (UniqueConstraint("project_id", "user_id", name="uq_project_customer"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+
+    project: Mapped["Project"] = relationship(back_populates="customer_grants")
+    user: Mapped["User"] = relationship()
