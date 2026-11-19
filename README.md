@@ -57,14 +57,37 @@ Each `ProjectLink` (one per subunit on a given SLLID) has a `priority`
 every linked subunit's data concurrently, then for each displayed field
 walks links in priority order and takes the first non-null value it finds.
 Employees can reorder a project's subunit priorities with the ↑ / ↓
-buttons on the project page.
+buttons on the project page - this recomputes every field.
+
+On top of that, each individual field (title, description, PI, assignees,
+status) can be **pinned** to one specific linked subunit via the small
+selector next to it, overriding the priority order for that field alone
+(e.g. always take the title from NBIS even though NGI is top priority
+overall). Pinning is per-project, per-field, stored in
+`project_field_sources`. Rearranging priority clears all pins on that
+project, since reordering is meant to recompute everything from scratch;
+removing a subunit's link also clears any pin that pointed at it.
+
+### Creating & linking projects
+
+- A new SLLID can be created with **zero** subunit links - it's just an
+  empty umbrella project until someone links a subunit's local id to it.
+- Creating a project and linking subunits to an existing one both use the
+  same form: one row per known subunit with an optional local-id field, so
+  you can link several subunits (any of them, not just your own) in a
+  single submission, or none at all.
+- SLL projects can also be deleted outright (with a confirmation prompt),
+  which cascades to all of that project's links, customer grants, and
+  field pins.
 
 ### Roles
 
-- **Employee**: belongs to exactly one subunit. Can create new SLLIDs, link
-  their own subunit's local id to any SLLID, reorder priorities, remove
-  their own subunit's link, grant customers access to a SLLID, and sees a
-  raw per-subunit data panel plus local ids.
+- **Employee**: belongs to exactly one subunit. Can create and delete SLL
+  projects, link *any* subunit (not just their own) to a project, pin
+  individual fields to a specific subunit, reorder priorities, grant
+  customers access to a SLLID, and sees a raw per-subunit data panel plus
+  local ids. Removing a subunit's link is still restricted to that
+  subunit's own employees, even though adding one isn't.
 - **Customer**: sees only SLLIDs they've been granted access to, and only
   the merged view (no raw local ids, no write access).
 
@@ -98,9 +121,10 @@ customer.
   to `requirements.txt`) is the only change needed to move backends.
 - **Auth** is plain username/password with server-side session cookies, no
   SSO/OAuth, no password reset, no rate limiting.
-- **Priority reordering** is open to any employee (not just employees of
-  linked subunits) - fine for a small demo, would want tightening for
-  production.
+- **Priority reordering, linking any subunit, and deleting projects** are
+  all open to any employee (not just employees of the subunits involved) -
+  fine for a small demo, would want tightening (approval workflow, or
+  scoping to involved subunits) for production.
 - **Adaptor data is 100% static** (`adaptor/app/data.py`). The next real
   step per subunit is swapping the body of `get_project()` for real calls
   into that subunit's PMS, using API credentials that stay local to that

@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import require_employee, require_user
-from ..merge import build_merged_project
-from ..models import Project, ProjectCustomer, ProjectLink, User
+from ..merge import MERGED_FIELDS, build_merged_project
+from ..models import Project, ProjectCustomer, ProjectFieldSource, ProjectLink, Subunit, User
 from ..seed import next_sllid
 
 router = APIRouter()
@@ -42,10 +42,20 @@ def _get_visible_project_or_404(db: Session, user: User, sllid: str) -> Project:
     return project
 
 
+def _field_sources_map(db: Session, project: Project) -> dict[str, str]:
+    """field_name -> subunit_key for every field pinned on this project."""
+    rows = db.query(ProjectFieldSource).filter_by(project_id=project.id).all()
+    return {row.field_name: row.subunit.key for row in rows}
+
+
+async def _build_merged(db: Session, project: Project):
+    return await build_merged_project(project, field_sources=_field_sources_map(db, project))
+
+
 @router.get("/projects", response_class=HTMLResponse)
 async def project_list(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
     projects = _visible_projects(db, user)
-    merged = await asyncio.gather(*(build_merged_project(p) for p in projects))
+    merged = await asyncio.gather(*(_build_merged(db, p) for p in projects))
     rows = list(zip(projects, merged))
     return templates.TemplateResponse(
         request, "projects_list.html", {"user": user, "rows": rows}
@@ -53,36 +63,43 @@ async def project_list(request: Request, user: User = Depends(require_user), db:
 
 
 @router.get("/projects/new", response_class=HTMLResponse)
-def project_new_form(request: Request, user: User = Depends(require_employee)):
-    return templates.TemplateResponse(request, "project_new.html", {"user": user, "error": None})
+def project_new_form(request: Request, user: User = Depends(require_employee), db: Session = Depends(get_db)):
+    subunits = db.query(Subunit).order_by(Subunit.display_name).all()
+    return templates.TemplateResponse(
+        request, "project_new.html", {"user": user, "error": None, "subunits": subunits}
+    )
 
 
 @router.post("/projects/new", response_class=HTMLResponse)
-def project_new_submit(
+async def project_new_submit(
     request: Request,
-    local_id: str = Form(...),
     user: User = Depends(require_employee),
     db: Session = Depends(get_db),
 ):
-    local_id = local_id.strip()
-    if not local_id:
-        return templates.TemplateResponse(
-            request, "project_new.html", {"user": user, "error": "Local id is required."}, status_code=400
-        )
+    form = await request.form()
+    subunits = db.query(Subunit).order_by(Subunit.display_name).all()
 
     sllid = next_sllid(db)
     project = Project(sllid=sllid, created_by_id=user.id)
     db.add(project)
     db.flush()
-    db.add(
-        ProjectLink(
-            project_id=project.id,
-            subunit_id=user.subunit_id,
-            local_id=local_id,
-            priority=0,
-            added_by_id=user.id,
+
+    priority = 0
+    for subunit in subunits:
+        local_id = str(form.get(f"local_id_{subunit.key}", "")).strip()
+        if not local_id:
+            continue
+        db.add(
+            ProjectLink(
+                project_id=project.id,
+                subunit_id=subunit.id,
+                local_id=local_id,
+                priority=priority,
+                added_by_id=user.id,
+            )
         )
-    )
+        priority += 1
+
     db.commit()
     return RedirectResponse(url=f"/projects/{sllid}", status_code=303)
 
@@ -92,12 +109,16 @@ async def project_detail(
     sllid: str, request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)
 ):
     project = _get_visible_project_or_404(db, user, sllid)
-    merged = await build_merged_project(project)
-    all_subunits = []
-    if user.is_employee():
-        from ..models import Subunit
+    merged = await _build_merged(db, project)
 
-        all_subunits = db.query(Subunit).order_by(Subunit.display_name).all()
+    unlinked_subunits = []
+    if user.is_employee():
+        linked_subunit_ids = {link.subunit_id for link in project.links}
+        query = db.query(Subunit)
+        if linked_subunit_ids:
+            query = query.filter(~Subunit.id.in_(linked_subunit_ids))
+        unlinked_subunits = query.order_by(Subunit.display_name).all()
+
     return templates.TemplateResponse(
         request,
         "project_detail.html",
@@ -105,44 +126,53 @@ async def project_detail(
             "user": user,
             "project": project,
             "merged": merged,
-            "all_subunits": all_subunits,
+            "unlinked_subunits": unlinked_subunits,
         },
     )
 
 
 @router.post("/projects/{sllid}/links", response_class=HTMLResponse)
-def add_link(
+async def add_links(
     sllid: str,
     request: Request,
-    local_id: str = Form(...),
     user: User = Depends(require_employee),
     db: Session = Depends(get_db),
 ):
+    """Link one or more not-yet-linked subunits to this project in one go.
+    Any employee may pick any subunit here, not just their own - removing a
+    subunit's link later is still restricted to that subunit's own employees
+    (see delete_link)."""
     project = db.query(Project).filter_by(sllid=sllid).first()
     if project is None:
         raise HTTPException(status_code=404, detail="project not found")
-    if user.subunit_id is None:
-        raise HTTPException(status_code=403, detail="your account is not associated with a subunit")
 
-    existing = (
-        db.query(ProjectLink)
-        .filter_by(project_id=project.id, subunit_id=user.subunit_id)
-        .first()
-    )
-    if existing is not None:
-        raise HTTPException(status_code=400, detail="your subunit is already linked to this project")
+    form = await request.form()
+    linked_subunit_ids = {link.subunit_id for link in project.links}
+    query = db.query(Subunit)
+    if linked_subunit_ids:
+        query = query.filter(~Subunit.id.in_(linked_subunit_ids))
+    unlinked_subunits = query.order_by(Subunit.display_name).all()
 
     max_priority = max((link.priority for link in project.links), default=-1)
-    db.add(
-        ProjectLink(
-            project_id=project.id,
-            subunit_id=user.subunit_id,
-            local_id=local_id.strip(),
-            priority=max_priority + 1,
-            added_by_id=user.id,
+    added_any = False
+    for subunit in unlinked_subunits:
+        local_id = str(form.get(f"local_id_{subunit.key}", "")).strip()
+        if not local_id:
+            continue
+        max_priority += 1
+        db.add(
+            ProjectLink(
+                project_id=project.id,
+                subunit_id=subunit.id,
+                local_id=local_id,
+                priority=max_priority,
+                added_by_id=user.id,
+            )
         )
-    )
-    db.commit()
+        added_any = True
+
+    if added_any:
+        db.commit()
     return RedirectResponse(url=f"/projects/{sllid}", status_code=303)
 
 
@@ -158,6 +188,11 @@ def delete_link(
         raise HTTPException(status_code=404, detail="link not found")
     if link.subunit_id != user.subunit_id:
         raise HTTPException(status_code=403, detail="only the owning subunit can remove its own link")
+
+    # Any field pinned to this subunit has nothing left to point at.
+    db.query(ProjectFieldSource).filter_by(
+        project_id=link.project_id, subunit_id=link.subunit_id
+    ).delete()
     db.delete(link)
     db.commit()
     return RedirectResponse(url=f"/projects/{sllid}", status_code=303)
@@ -184,6 +219,48 @@ def move_link(
         return RedirectResponse(url=f"/projects/{sllid}", status_code=303)
 
     links[idx].priority, links[swap_idx].priority = links[swap_idx].priority, links[idx].priority
+    # Rearranging priority is meant to recompute every field from scratch.
+    db.query(ProjectFieldSource).filter_by(project_id=project.id).delete()
+    db.commit()
+    return RedirectResponse(url=f"/projects/{sllid}", status_code=303)
+
+
+@router.post("/projects/{sllid}/fields/{field_name}/source")
+def set_field_source(
+    sllid: str,
+    field_name: str,
+    subunit_key: str = Form(""),
+    user: User = Depends(require_employee),
+    db: Session = Depends(get_db),
+):
+    if field_name not in MERGED_FIELDS:
+        raise HTTPException(status_code=404, detail="unknown field")
+    project = db.query(Project).filter_by(sllid=sllid).first()
+    if project is None:
+        raise HTTPException(status_code=404, detail="project not found")
+
+    existing = (
+        db.query(ProjectFieldSource)
+        .filter_by(project_id=project.id, field_name=field_name)
+        .first()
+    )
+    subunit_key = subunit_key.strip()
+
+    if not subunit_key or subunit_key == "__auto__":
+        if existing is not None:
+            db.delete(existing)
+            db.commit()
+        return RedirectResponse(url=f"/projects/{sllid}", status_code=303)
+
+    linked_subunit_ids = {link.subunit_id for link in project.links}
+    subunit = db.query(Subunit).filter_by(key=subunit_key).first()
+    if subunit is None or subunit.id not in linked_subunit_ids:
+        raise HTTPException(status_code=400, detail="subunit is not linked to this project")
+
+    if existing is not None:
+        existing.subunit_id = subunit.id
+    else:
+        db.add(ProjectFieldSource(project_id=project.id, field_name=field_name, subunit_id=subunit.id))
     db.commit()
     return RedirectResponse(url=f"/projects/{sllid}", status_code=303)
 
@@ -210,3 +287,17 @@ def grant_customer(
         db.add(ProjectCustomer(project_id=project.id, user_id=customer.id))
         db.commit()
     return RedirectResponse(url=f"/projects/{sllid}", status_code=303)
+
+
+@router.post("/projects/{sllid}/delete")
+def delete_project(
+    sllid: str,
+    user: User = Depends(require_employee),
+    db: Session = Depends(get_db),
+):
+    project = db.query(Project).filter_by(sllid=sllid).first()
+    if project is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    db.delete(project)
+    db.commit()
+    return RedirectResponse(url="/projects", status_code=303)

@@ -76,6 +76,9 @@ class Project(Base):
     customer_grants: Mapped[list["ProjectCustomer"]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
+    field_sources: Mapped[list["ProjectFieldSource"]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
 
 
 class ProjectLink(Base):
@@ -116,3 +119,26 @@ class ProjectCustomer(Base):
 
     project: Mapped["Project"] = relationship(back_populates="customer_grants")
     user: Mapped["User"] = relationship()
+
+
+class ProjectFieldSource(Base):
+    """Pins a single merged field (title, description, pi, assignees, status)
+    on a project to one specific linked subunit, overriding the
+    priority-order fallback for that field only.
+
+    Cleared automatically whenever the project's subunit priority order is
+    rearranged (see routers/projects.py move_link) - reordering is meant to
+    recompute every field from scratch - and when the pinned subunit's link
+    is removed from the project.
+    """
+
+    __tablename__ = "project_field_sources"
+    __table_args__ = (UniqueConstraint("project_id", "field_name", name="uq_project_field"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
+    field_name: Mapped[str] = mapped_column(String(32))
+    subunit_id: Mapped[int] = mapped_column(ForeignKey("subunits.id"))
+
+    project: Mapped["Project"] = relationship(back_populates="field_sources")
+    subunit: Mapped["Subunit"] = relationship()

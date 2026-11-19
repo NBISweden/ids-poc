@@ -2,47 +2,69 @@
 {% block title %}{{ project.sllid }} · SLLID Portal{% endblock %}
 {% block content %}
 
-{% set linked_subunit_keys = project.links|map(attribute='subunit.key')|list %}
+{% macro source_selector(field_name, field) %}
+{% if user.is_employee() %}
+<form method="post" action="/projects/{{ project.sllid }}/fields/{{ field_name }}/source" class="inline-block align-middle ml-2">
+  <select name="subunit_key" onchange="this.form.submit()"
+          class="text-xs border rounded px-1 py-0.5 {% if field.pinned %}bg-amber-50 border-amber-200 text-amber-700{% else %}bg-slate-50 border-slate-200 text-slate-500{% endif %}"
+          title="Which subunit this field's value should come from">
+    <option value="__auto__" {% if not field.pinned %}selected{% endif %}>Auto (priority)</option>
+    {% for snap in merged.snapshots %}
+    <option value="{{ snap.subunit_key }}" {% if field.pinned and field.source == snap.subunit_key %}selected{% endif %}>
+      {{ snap.subunit_display_name }}
+    </option>
+    {% endfor %}
+  </select>
+</form>
+{% elif field.pinned %}
+<span class="text-xs text-amber-700 ml-2">pinned to {{ field.source }}</span>
+{% endif %}
+{% endmacro %}
 
-<div class="mb-6">
-  <div class="flex items-baseline gap-3">
-    <h1 class="text-xl font-semibold font-mono text-indigo-700">{{ project.sllid }}</h1>
-    {% if merged.fields.status[0] %}
-    <span class="inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-100">
-      {{ merged.fields.status[0] }}
-    </span>
-    {% endif %}
+<div class="mb-6 flex items-start justify-between">
+  <div>
+    <div class="flex items-baseline gap-3">
+      <h1 class="text-xl font-semibold font-mono text-indigo-700">{{ project.sllid }}</h1>
+      {% if merged.fields.status.value %}
+      <span class="inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-100">
+        {{ merged.fields.status.value }}
+      </span>
+      {% endif %}
+      {{ source_selector("status", merged.fields.status) }}
+    </div>
+    <a href="/projects" class="text-sm text-slate-500 hover:underline">&larr; back to projects</a>
   </div>
-  <a href="/projects" class="text-sm text-slate-500 hover:underline">&larr; back to projects</a>
+  {% if user.is_employee() %}
+  <form method="post" action="/projects/{{ project.sllid }}/delete"
+        onsubmit="return confirm('Delete {{ project.sllid }} permanently? This removes all its subunit links and customer grants too.')">
+    <button class="text-xs text-red-500 hover:text-red-700 hover:underline">Delete project</button>
+  </form>
+  {% endif %}
 </div>
 
 <div class="bg-white border border-slate-200 rounded-xl shadow-sm p-6 mb-6">
   <h2 class="text-lg font-semibold mb-1">
-    {{ merged.fields.title[0] or "(no title available)" }}
-    {% if merged.fields.title[1] %}
-    <span class="text-xs font-normal text-slate-400">via {{ merged.fields.title[1] }}</span>
-    {% endif %}
+    {{ merged.fields.title.value or "(no title available)" }}
+    {{ source_selector("title", merged.fields.title) }}
   </h2>
   <p class="text-slate-600 mb-4">
-    {{ merged.fields.description[0] or "No description available from any linked subunit." }}
-    {% if merged.fields.description[1] %}
-    <span class="text-xs font-normal text-slate-400">via {{ merged.fields.description[1] }}</span>
-    {% endif %}
+    {{ merged.fields.description.value or "No description available from any linked subunit." }}
+    {{ source_selector("description", merged.fields.description) }}
   </p>
 
   <dl class="grid grid-cols-2 gap-4 text-sm">
     <div>
       <dt class="text-slate-400 uppercase text-xs tracking-wide">PI</dt>
       <dd>
-        {{ merged.fields.pi[0] or "—" }}
-        {% if merged.fields.pi[1] %}<span class="text-xs text-slate-400"> via {{ merged.fields.pi[1] }}</span>{% endif %}
+        {{ merged.fields.pi.value or "—" }}
+        {{ source_selector("pi", merged.fields.pi) }}
       </dd>
     </div>
     <div>
       <dt class="text-slate-400 uppercase text-xs tracking-wide">Assignees</dt>
       <dd>
-        {{ merged.fields.assignees[0]|join(", ") if merged.fields.assignees[0] else "—" }}
-        {% if merged.fields.assignees[1] %}<span class="text-xs text-slate-400"> via {{ merged.fields.assignees[1] }}</span>{% endif %}
+        {{ merged.fields.assignees.value|join(", ") if merged.fields.assignees.value else "—" }}
+        {{ source_selector("assignees", merged.fields.assignees) }}
       </dd>
     </div>
   </dl>
@@ -50,8 +72,13 @@
 
 <div class="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden mb-6">
   <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-    <h3 class="font-medium text-sm">Linked subunits <span class="text-slate-400 font-normal">(priority order, top wins on conflicts)</span></h3>
+    <h3 class="font-medium text-sm">Linked subunits <span class="text-slate-400 font-normal">(priority order, top wins on conflicts unless a field above is pinned)</span></h3>
   </div>
+  {% if not merged.snapshots %}
+  <div class="px-4 py-6 text-sm text-slate-500">
+    No subunits linked yet.
+  </div>
+  {% else %}
   <table class="w-full text-sm">
     <thead class="bg-slate-50 text-slate-500 text-xs uppercase tracking-wide">
       <tr>
@@ -101,12 +128,21 @@
       {% endfor %}
     </tbody>
   </table>
+  {% endif %}
 
-  {% if user.is_employee() and user.subunit and user.subunit.key not in linked_subunit_keys %}
-  <form method="post" action="/projects/{{ project.sllid }}/links" class="flex items-center gap-2 px-4 py-3 border-t border-slate-100 bg-slate-50">
-    <span class="text-sm text-slate-600">Link your subunit ({{ user.subunit.display_name }}) with local id:</span>
-    <input name="local_id" required placeholder="local id" class="rounded-md border border-slate-300 px-2 py-1 text-sm flex-1 max-w-xs" />
-    <button class="bg-indigo-600 hover:bg-indigo-700 transition text-white text-sm font-medium rounded-md px-3 py-1.5">Add</button>
+  {% if user.is_employee() and unlinked_subunits %}
+  <form method="post" action="/projects/{{ project.sllid }}/links" class="px-4 py-3 border-t border-slate-100 bg-slate-50 space-y-2">
+    <div class="text-sm text-slate-600 mb-1">Link additional subunits (pick any, leave blank to skip, add several at once):</div>
+    {% for subunit in unlinked_subunits %}
+    <div class="flex items-center gap-2">
+      <span class="text-sm w-56 shrink-0 text-slate-700">{{ subunit.display_name }}</span>
+      <input name="local_id_{{ subunit.key }}" placeholder="local id"
+             class="rounded-md border border-slate-300 px-2 py-1 text-sm flex-1 max-w-xs" />
+    </div>
+    {% endfor %}
+    <button class="bg-indigo-600 hover:bg-indigo-700 transition text-white text-sm font-medium rounded-md px-3 py-1.5">
+      Add selected
+    </button>
   </form>
   {% endif %}
 </div>
@@ -121,6 +157,7 @@
   </form>
 </div>
 
+{% if merged.snapshots %}
 <div class="bg-white border border-slate-200 rounded-xl shadow-sm p-4">
   <h3 class="font-medium text-sm mb-3 text-slate-500">Raw per-subunit data (employee view)</h3>
   <div class="grid gap-4 md:grid-cols-2">
@@ -136,6 +173,7 @@
     {% endfor %}
   </div>
 </div>
+{% endif %}
 {% endif %}
 
 {% endblock %}

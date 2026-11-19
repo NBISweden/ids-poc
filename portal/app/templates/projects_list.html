@@ -32,10 +32,10 @@
           <a href="/projects/{{ project.sllid }}" class="hover:underline">{{ project.sllid }}</a>
         </td>
         <td class="px-4 py-3">
-          {{ merged.fields.title[0] or "—" }}
+          {{ merged.fields.title.value or "—" }}
         </td>
         <td class="px-4 py-3">
-          {% set status = merged.fields.status[0] %}
+          {% set status = merged.fields.status.value %}
           {% if status %}
           <span class="inline-block px-2 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-100">
             {{ status }}
