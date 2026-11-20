@@ -37,7 +37,8 @@ from each subunit's own adaptor API and merged into one view.
   - `GET /health`
   - `GET /projects/{local_id}` (requires header `X-API-Key: <subunit's key>`)
     returning `{local_id, title, description, pi, assignees, status, updated_at}`,
-    any of which may be `null`.
+    any of which may be `null`, plus an optional `analyses` block for
+    subunits that do lab work (see "Lab data" below).
 
   `docker-compose.yml` runs three containers off this same image
   (`adaptor-ngi`, `adaptor-nbis`, `adaptor-cg`), each selecting its own
@@ -101,6 +102,42 @@ subunit's own database via its adaptor, auto-linking it to the project the
 first time you save. From then on it behaves exactly like NGI/NBIS/CG in
 the priority list and the per-field pinning selectors - it's just backed
 by a tiny writable store instead of a real PMS.
+
+### Lab data (analyses / runs / samples)
+
+Some subunits do lab work and track sample-level results across multiple
+runs of possibly multiple kinds of analysis - and no two subunits' sample
+sheets look alike. Rather than modeling that rigidly, an adaptor can
+optionally include an `"analyses"` block in its `GET /projects/{local_id}`
+response:
+
+```json
+"analyses": [
+  {
+    "analysis_type": "Whole genome sequencing",
+    "runs": [
+      {
+        "run_name": "Run A (NovaSeq, 2026-10-12)",
+        "samples": [
+          {"sample_id": "S1", "reads_million": 412.3, "percent_q30": 92.1, "status": "pass"}
+        ]
+      }
+    ]
+  }
+]
+```
+
+Sample objects can have *any* keys - the portal renders whatever columns
+actually show up (see `portal/app/labdata.py`), with a recognizable id
+column (`sample_id`/`id`/`name`) pinned first. The "Lab data" section on a
+project page only appears if at least one linked subunit actually
+provided some; subunits that don't do lab work just omit the key (or an
+adaptor can return an empty list) and nothing renders for them. Unlike
+title/description/etc, analyses are **not** merged across subunits by
+priority - there's no general way to reconcile two subunits' sample
+lists, so each lab subunit's data is shown under its own name. The demo
+data gives NGI and Clinical Genomics completely different sample schemas
+on purpose, to prove the portal doesn't assume any particular shape.
 
 ### Spreadsheet-tracked subunits
 

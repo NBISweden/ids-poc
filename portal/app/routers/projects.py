@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import require_employee, require_user
+from ..labdata import extract_lab_sections
 from ..merge import MERGED_FIELDS, build_merged_project
 from ..models import Project, ProjectCustomer, ProjectFieldSource, ProjectLink, Subunit, User
 from ..seed import next_sllid
@@ -139,6 +140,8 @@ async def project_detail(
             query = query.filter(~Subunit.id.in_(linked_subunit_ids))
         unlinked_subunits = query.order_by(Subunit.display_name).all()
 
+    lab_sections = extract_lab_sections(merged.snapshots)
+
     return templates.TemplateResponse(
         request,
         "project_detail.html",
@@ -148,6 +151,7 @@ async def project_detail(
             "merged": merged,
             "unlinked_subunits": unlinked_subunits,
             "custom_snapshot": custom_snapshot,
+            "lab_sections": lab_sections,
         },
     )
 
