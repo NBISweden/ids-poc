@@ -76,6 +76,11 @@ The portal never talks to a subunit's real PMS - only to that subunit's
 adaptor, using a shared secret (`api_key`) configured per subunit in
 `portal/subunits_config.json`.
 
+**Full adaptor API reference (endpoints, request/response shapes, error
+codes, how to build a new one): [`docs/ADAPTOR_API.md`](docs/ADAPTOR_API.md).**
+Each running adaptor also serves its own interactive docs at `/docs`
+(Swagger UI) and `/openapi.json`.
+
 ### Merge / priority logic
 
 Each `ProjectLink` (one per subunit on a given SLLID) has a `priority`

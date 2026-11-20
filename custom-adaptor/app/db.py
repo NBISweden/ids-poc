@@ -60,6 +60,11 @@ def get_entry(local_id: str) -> dict | None:
     return _row_to_entry(row) if row is not None else None
 
 
+def count_entries() -> int:
+    with _lock, _connect() as conn:
+        return conn.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
+
+
 def put_entry(local_id: str, fields: dict, now: str) -> dict:
     """Full replace of the entry's fields (not a merge) - the edit form
     always submits every field together, pre-filled with current values."""
