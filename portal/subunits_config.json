@@ -18,5 +18,10 @@
     "display_name": "Custom notes (editable in the portal)",
     "base_url": "http://adaptor-custom:8000",
     "api_key": "devkey-custom"
+  },
+  "xlsx": {
+    "display_name": "Demo Facility (spreadsheet-tracked)",
+    "base_url": "http://adaptor-xlsx:8000",
+    "api_key": "devkey-xlsx"
   }
 }

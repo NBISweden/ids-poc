@@ -10,22 +10,22 @@ from each subunit's own adaptor API and merged into one view.
 ## Architecture
 
 ```
-                         ┌───────────────────────┐
-  browser  ───────────▶  │   portal (FastAPI)     │
-  (employees/customers)  │   - SQLite: SLLIDs,    │
-                         │     subunit/local_id   │
-                         │     links, users        │
-                         └──────────┬─────────────┘
-                                    │  GET /projects/{local_id}
-                                    │  header: X-API-Key
-                     ┌──────────────┼──────────────┐
-                     ▼              ▼              ▼
-             ┌───────────┐  ┌───────────┐  ┌───────────────┐
-             │ adaptor   │  │ adaptor   │  │ adaptor       │
-             │ (NGI)     │  │ (NBIS)    │  │ (Clin. Gen.)  │
-             │ static    │  │ static    │  │ static demo   │
-             │ demo data │  │ demo data │  │ data          │
-             └───────────┘  └───────────┘  └───────────────┘
+                        ┌───────────────────────┐
+  browser  ──────────▶  │   portal (FastAPI)     │
+ (employees/customers)  │   - SQLite: SLLIDs,    │
+                        │     subunit/local_id   │
+                        │     links, users        │
+                        └──────────┬─────────────┘
+                                   │  GET/PUT /projects/{local_id}
+                                   │  header: X-API-Key
+            ┌──────────────┬──────────────┬──────────────┬──────────────┐
+            ▼              ▼              ▼              ▼              ▼
+     ┌───────────┐  ┌───────────┐  ┌───────────────┐ ┌──────────┐ ┌───────────┐
+     │ adaptor   │  │ adaptor   │  │ adaptor       │ │ adaptor  │ │ adaptor   │
+     │ (NGI)     │  │ (NBIS)    │  │ (Clin. Gen.)  │ │ (custom) │ │ (xlsx)    │
+     │ static    │  │ static    │  │ static demo   │ │ writable │ │ reads a   │
+     │ demo data │  │ demo data │  │ data          │ │ sqlite   │ │ .xlsx file│
+     └───────────┘  └───────────┘  └───────────────┘ └──────────┘ └───────────┘
 ```
 
 - **`portal/`** - the FastAPI web app. Server-rendered Jinja templates
@@ -57,6 +57,19 @@ from each subunit's own adaptor API and merged into one view.
   page is the only way to link/edit it (its `local_id` is always just the
   project's own SLLID), and any employee can edit or unlink it - it isn't
   "owned" by one subunit's employees the way a real PMS link is.
+- **`xlsx-adaptor/`** - a fifth adaptor for a subunit that doesn't run a
+  PMS at all and just keeps its project list in a spreadsheet
+  (`xlsx-adaptor/seed_data/projects.xlsx`, columns `local_id`, `title`,
+  `description`, `pi`, `assignees` (comma-separated), `status`). The
+  workbook is parsed into memory once; on every request it cheap-checks
+  the file's mtime and only re-parses it if the file actually changed, so
+  editing the spreadsheet (in Excel, LibreOffice, or by hand) and saving
+  is picked up on the next request with no restart. In `docker-compose.yml`
+  this is a bind mount (`./xlsx-adaptor/seed_data:/data`), not a named
+  volume, specifically so editing that file on the host is what triggers
+  the reload - that's the whole point of this adaptor. Registered as the
+  `xlsx` subunit ("Demo Facility"), it's otherwise a completely normal,
+  read-only subunit in the priority list and per-field pinning.
 
 The portal never talks to a subunit's real PMS - only to that subunit's
 adaptor, using a shared secret (`api_key`) configured per subunit in
@@ -88,6 +101,15 @@ subunit's own database via its adaptor, auto-linking it to the project the
 first time you save. From then on it behaves exactly like NGI/NBIS/CG in
 the priority list and the per-field pinning selectors - it's just backed
 by a tiny writable store instead of a real PMS.
+
+### Spreadsheet-tracked subunits
+
+Some subunits don't run a PMS at all - they keep their project list in a
+shared xlsx file. The `xlsx` adaptor models that directly: open
+`xlsx-adaptor/seed_data/projects.xlsx`, edit a row, save, and the change
+shows up the next time anyone loads a project linked to it - no restart,
+no re-deploy. It's a completely ordinary, read-only subunit otherwise:
+same contract, same priority list, same pinning.
 
 ### Creating & linking projects
 
@@ -126,14 +148,17 @@ Then open <http://localhost:8000> and log in with one of the demo accounts
 | alice    | employee | NGI                 |
 | bob      | employee | NBIS                |
 | carol    | employee | Clinical Genomics   |
+| dana     | employee | Demo Facility (xlsx)|
 | dave     | customer | -                   |
 | erin     | customer | -                   |
 
-A demo project `SLL-0001` is seeded at startup, already linked across all
-three subunits (NGI's description is deliberately left blank in the demo
-data, so the merged view falls back to NBIS's description - that's the
-priority logic in action). `dave` has been granted access to it as a
-customer.
+A demo project `SLL-0001` is seeded at startup, already linked across NGI,
+NBIS, Clinical Genomics, and the xlsx-backed Demo Facility (NGI's
+description is deliberately left blank in the demo data, so the merged
+view falls back to NBIS's description - that's the priority logic in
+action). The `custom` notes subunit is left unlinked by default - try
+saving something in its panel on the project page. `dave` has been
+granted access to SLL-0001 as a customer.
 
 ## Known simplifications (this is a PoC)
 
@@ -153,6 +178,12 @@ customer.
   the one exception - it's genuinely backed by its own SQLite database.
 - **Tailwind/htmx load from a CDN** in the browser, rather than being
   bundled - fine for a PoC, worth pinning/self-hosting before going further.
+- **The xlsx adaptor reloads on a cheap mtime check per request**, not a
+  filesystem watcher (inotify/watchdog) - simple and reliable across
+  however the file gets replaced (in place, or atomic rename-over, which
+  some editors do), but it means a reload only happens on the *next*
+  request, not the instant the file changes. Fine for this PoC's traffic
+  pattern; a busy real deployment might want a background watcher instead.
 - **Unlinking the custom-notes subunit doesn't delete its stored text** -
   the entry still lives in the custom adaptor's own database under that
   SLLID. Re-linking (by saving the edit form again) starts from a blank
@@ -164,19 +195,23 @@ customer.
 ## Local dev without Docker
 
 This was verified end-to-end without Docker (auth, merge/priority logic,
-link CRUD, access control, and graceful handling of an unreachable
-adaptor) by running each service directly:
+link CRUD, access control, per-field pinning, live xlsx reload, and
+graceful handling of an unreachable adaptor) by running each service
+directly:
 
 ```bash
-pip install -r adaptor/requirements.txt -r portal/requirements.txt -r custom-adaptor/requirements.txt
+pip install -r adaptor/requirements.txt -r portal/requirements.txt \
+            -r custom-adaptor/requirements.txt -r xlsx-adaptor/requirements.txt
 
 SUBUNIT_NAME=ngi  ADAPTOR_API_KEY=devkey-ngi    uvicorn app.main:app --app-dir adaptor --port 9001 &
 SUBUNIT_NAME=nbis ADAPTOR_API_KEY=devkey-nbis   uvicorn app.main:app --app-dir adaptor --port 9002 &
 SUBUNIT_NAME=cg   ADAPTOR_API_KEY=devkey-cg     uvicorn app.main:app --app-dir adaptor --port 9003 &
                   ADAPTOR_API_KEY=devkey-custom CUSTOM_DB_PATH=/tmp/custom.db \
   uvicorn app.main:app --app-dir custom-adaptor --port 9004 &
+                  ADAPTOR_API_KEY=devkey-xlsx XLSX_PATH="$PWD/xlsx-adaptor/seed_data/projects.xlsx" \
+  uvicorn app.main:app --app-dir xlsx-adaptor --port 9005 &
 
-# portal/subunits_config.local.json already points at 127.0.0.1:9001-9004
+# portal/subunits_config.local.json already points at 127.0.0.1:9001-9005
 cd portal
 DATABASE_URL=sqlite:////tmp/portal.db \
 SUBUNITS_CONFIG_PATH="$PWD/subunits_config.local.json" \

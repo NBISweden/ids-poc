@@ -3,8 +3,11 @@ Idempotent demo data seeding, run once at startup.
 
 Creates the subunit registry (from subunits_config.json), a handful of
 demo employee/customer accounts, and one example SLL project already
-linked across all three subunits so the merge/priority logic is visible
-the moment you log in.
+linked across all real subunits (NGI, NBIS, Clinical Genomics, and the
+xlsx-backed demo facility) so the merge/priority logic is visible the
+moment you log in. The "custom notes" subunit is deliberately left
+unlinked - it's only ever linked via its own edit panel on the project
+page.
 """
 
 from sqlalchemy.orm import Session
@@ -63,11 +66,13 @@ def _seed_users(db: Session) -> dict:
     ngi = db.query(Subunit).filter_by(key="ngi").first()
     nbis = db.query(Subunit).filter_by(key="nbis").first()
     cg = db.query(Subunit).filter_by(key="cg").first()
+    xlsx = db.query(Subunit).filter_by(key="xlsx").first()
 
     users = {
         "alice": _get_or_create_user(db, "alice", "Alice Nilsson (NGI)", Role.EMPLOYEE.value, ngi),
         "bob": _get_or_create_user(db, "bob", "Bob Karlsson (NBIS)", Role.EMPLOYEE.value, nbis),
         "carol": _get_or_create_user(db, "carol", "Carol Lindqvist (Clinical Genomics)", Role.EMPLOYEE.value, cg),
+        "dana": _get_or_create_user(db, "dana", "Dana Ahl (Demo Facility)", Role.EMPLOYEE.value, xlsx),
         "dave": _get_or_create_user(db, "dave", "Dave Customer", Role.CUSTOMER.value, None),
         "erin": _get_or_create_user(db, "erin", "Erin Customer", Role.CUSTOMER.value, None),
     }
@@ -82,6 +87,7 @@ def _seed_demo_project(db: Session, users: dict) -> None:
     ngi = db.query(Subunit).filter_by(key="ngi").first()
     nbis = db.query(Subunit).filter_by(key="nbis").first()
     cg = db.query(Subunit).filter_by(key="cg").first()
+    xlsx = db.query(Subunit).filter_by(key="xlsx").first()
 
     project = Project(sllid="SLL-0001", created_by_id=users["alice"].id)
     db.add(project)
@@ -100,6 +106,10 @@ def _seed_demo_project(db: Session, users: dict) -> None:
             ProjectLink(
                 project_id=project.id, subunit_id=cg.id, local_id="CG-881",
                 priority=2, added_by_id=users["carol"].id,
+            ),
+            ProjectLink(
+                project_id=project.id, subunit_id=xlsx.id, local_id="XLSX-1001",
+                priority=3, added_by_id=users["dana"].id,
             ),
         ]
     )

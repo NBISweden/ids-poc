@@ -33,6 +33,20 @@ services:
     expose:
       - "8000"
 
+  adaptor-xlsx:
+    build: ./xlsx-adaptor
+    environment:
+      ADAPTOR_API_KEY: devkey-xlsx
+      XLSX_PATH: /data/projects.xlsx
+    volumes:
+      # Bind mount (not a named volume) so editing
+      # xlsx-adaptor/seed_data/projects.xlsx on the host and saving is
+      # immediately visible to the running container - that's the whole
+      # point of this adaptor.
+      - ./xlsx-adaptor/seed_data:/data
+    expose:
+      - "8000"
+
   portal:
     build: ./portal
     ports:
@@ -48,6 +62,7 @@ services:
       - adaptor-nbis
       - adaptor-cg
       - adaptor-custom
+      - adaptor-xlsx
 
 volumes:
   portal_data:

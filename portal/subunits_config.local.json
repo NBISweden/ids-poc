@@ -18,5 +18,10 @@
     "display_name": "Custom notes (editable in the portal)",
     "base_url": "http://127.0.0.1:9004",
     "api_key": "devkey-custom"
+  },
+  "xlsx": {
+    "display_name": "Demo Facility (spreadsheet-tracked)",
+    "base_url": "http://127.0.0.1:9005",
+    "api_key": "devkey-xlsx"
   }
 }
