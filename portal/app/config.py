@@ -28,6 +28,11 @@ SUBUNITS_CONFIG_PATH = os.environ.get(
 # How long to wait for a subunit adaptor before treating it as unavailable.
 SUBUNIT_REQUEST_TIMEOUT_SECONDS = float(os.environ.get("SUBUNIT_REQUEST_TIMEOUT_SECONDS", "5"))
 
+# Password seeded for every demo account (see seed.py) - set this in
+# docker-compose.yml rather than relying on the fallback default once this
+# is anywhere other than a local, throwaway demo.
+DEMO_PASSWORD = os.environ.get("DEMO_PASSWORD", "demo123")
+
 
 def load_subunits_config() -> dict:
     path = Path(SUBUNITS_CONFIG_PATH)

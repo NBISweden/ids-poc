@@ -16,7 +16,7 @@ from . import config
 from .models import Project, ProjectCustomer, ProjectLink, Role, Subunit, User
 from .security import hash_password
 
-DEMO_PASSWORD = "demo123"
+DEMO_PASSWORD = config.DEMO_PASSWORD
 
 
 def seed(db: Session) -> None:
@@ -50,6 +50,10 @@ def _seed_subunits(db: Session) -> None:
 def _get_or_create_user(db: Session, username: str, display_name: str, role: str, subunit: Subunit | None) -> User:
     user = db.query(User).filter_by(username=username).first()
     if user:
+        # Keep the demo password in sync with DEMO_PASSWORD on every
+        # startup, so changing it in docker-compose.yml and restarting
+        # reliably takes effect even against an existing database volume.
+        user.password_hash = hash_password(DEMO_PASSWORD)
         return user
     user = User(
         username=username,

@@ -55,6 +55,9 @@ services:
       SECRET_KEY: dev-secret-change-me
       DATABASE_URL: sqlite:////data/portal.db
       SUBUNITS_CONFIG_PATH: /app/subunits_config.json
+      # Password seeded for every demo account (see portal/app/seed.py).
+      # Change this - the login page deliberately doesn't display it.
+      DEMO_PASSWORD: demo123
     volumes:
       - portal_data:/data
     depends_on:

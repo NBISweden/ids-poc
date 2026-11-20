@@ -182,8 +182,13 @@ same contract, same priority list, same pinning.
 docker compose up --build
 ```
 
-Then open <http://localhost:8000> and log in with one of the demo accounts
-(password `demo123` for all of them):
+Then open <http://localhost:8000> and log in with one of the demo accounts.
+All of them share one password, set via the `DEMO_PASSWORD` environment
+variable on the `portal` service in `docker-compose.yml` (defaults to
+`demo123`) - deliberately **not** shown on the login page itself, since in
+a shared deployment that'd defeat the point of having a password at all.
+Changing `DEMO_PASSWORD` and restarting updates existing demo accounts too,
+even against a persisted `portal_data` volume.
 
 | Username | Role     | Subunit            |
 |----------|----------|---------------------|
