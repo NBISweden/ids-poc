@@ -23,6 +23,16 @@ services:
     expose:
       - "8000"
 
+  adaptor-custom:
+    build: ./custom-adaptor
+    environment:
+      ADAPTOR_API_KEY: devkey-custom
+      CUSTOM_DB_PATH: /data/custom.db
+    volumes:
+      - custom_adaptor_data:/data
+    expose:
+      - "8000"
+
   portal:
     build: ./portal
     ports:
@@ -37,6 +47,8 @@ services:
       - adaptor-ngi
       - adaptor-nbis
       - adaptor-cg
+      - adaptor-custom
 
 volumes:
   portal_data:
+  custom_adaptor_data:

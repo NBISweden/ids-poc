@@ -45,6 +45,18 @@ from each subunit's own adaptor API and merged into one view.
   replace `adaptor/app/data.py`'s lookup with real calls into its PMS,
   keeping its PMS API key local to its own container - the portal never
   sees it.
+- **`custom-adaptor/`** - a fourth, genuinely writable adaptor registered
+  as the `custom` subunit ("Custom notes"), backed by its own small SQLite
+  database instead of an external PMS. It implements the same
+  `GET /projects/{local_id}` contract as any other subunit, plus
+  `PUT /projects/{local_id}` to save employee-authored text. Because it's
+  a normal subunit as far as the portal is concerned, it participates in
+  the priority list and per-field pinning exactly like NGI/NBIS/CG - you
+  can set the title from Custom notes while everything else still comes
+  from NGI, for example. The portal's "Custom text" panel on each project
+  page is the only way to link/edit it (its `local_id` is always just the
+  project's own SLLID), and any employee can edit or unlink it - it isn't
+  "owned" by one subunit's employees the way a real PMS link is.
 
 The portal never talks to a subunit's real PMS - only to that subunit's
 adaptor, using a shared secret (`api_key`) configured per subunit in
@@ -67,6 +79,15 @@ overall). Pinning is per-project, per-field, stored in
 `project_field_sources`. Rearranging priority clears all pins on that
 project, since reordering is meant to recompute everything from scratch;
 removing a subunit's link also clears any pin that pointed at it.
+
+### Custom notes
+
+Need to write something that doesn't exist in any subunit's PMS? The
+"Custom text" panel on a project page saves straight into the `custom`
+subunit's own database via its adaptor, auto-linking it to the project the
+first time you save. From then on it behaves exactly like NGI/NBIS/CG in
+the priority list and the per-field pinning selectors - it's just backed
+by a tiny writable store instead of a real PMS.
 
 ### Creating & linking projects
 
@@ -125,12 +146,19 @@ customer.
   all open to any employee (not just employees of the subunits involved) -
   fine for a small demo, would want tightening (approval workflow, or
   scoping to involved subunits) for production.
-- **Adaptor data is 100% static** (`adaptor/app/data.py`). The next real
-  step per subunit is swapping the body of `get_project()` for real calls
-  into that subunit's PMS, using API credentials that stay local to that
-  subunit's own adaptor container.
+- **NGI/NBIS/CG adaptor data is 100% static** (`adaptor/app/data.py`). The
+  next real step per subunit is swapping the body of `get_project()` for
+  real calls into that subunit's PMS, using API credentials that stay
+  local to that subunit's own adaptor container. The `custom` adaptor is
+  the one exception - it's genuinely backed by its own SQLite database.
 - **Tailwind/htmx load from a CDN** in the browser, rather than being
   bundled - fine for a PoC, worth pinning/self-hosting before going further.
+- **Unlinking the custom-notes subunit doesn't delete its stored text** -
+  the entry still lives in the custom adaptor's own database under that
+  SLLID. Re-linking (by saving the edit form again) starts from a blank
+  form and overwrites it, since the write is a full replace - a minor PoC
+  rough edge; worth adding an explicit "load existing text" step before
+  overwriting if this goes further.
 - No automated test suite yet.
 
 ## Local dev without Docker
@@ -140,13 +168,15 @@ link CRUD, access control, and graceful handling of an unreachable
 adaptor) by running each service directly:
 
 ```bash
-pip install -r adaptor/requirements.txt -r portal/requirements.txt
+pip install -r adaptor/requirements.txt -r portal/requirements.txt -r custom-adaptor/requirements.txt
 
-SUBUNIT_NAME=ngi  ADAPTOR_API_KEY=devkey-ngi  uvicorn app.main:app --app-dir adaptor --port 9001 &
-SUBUNIT_NAME=nbis ADAPTOR_API_KEY=devkey-nbis uvicorn app.main:app --app-dir adaptor --port 9002 &
-SUBUNIT_NAME=cg   ADAPTOR_API_KEY=devkey-cg   uvicorn app.main:app --app-dir adaptor --port 9003 &
+SUBUNIT_NAME=ngi  ADAPTOR_API_KEY=devkey-ngi    uvicorn app.main:app --app-dir adaptor --port 9001 &
+SUBUNIT_NAME=nbis ADAPTOR_API_KEY=devkey-nbis   uvicorn app.main:app --app-dir adaptor --port 9002 &
+SUBUNIT_NAME=cg   ADAPTOR_API_KEY=devkey-cg     uvicorn app.main:app --app-dir adaptor --port 9003 &
+                  ADAPTOR_API_KEY=devkey-custom CUSTOM_DB_PATH=/tmp/custom.db \
+  uvicorn app.main:app --app-dir custom-adaptor --port 9004 &
 
-# portal/subunits_config.local.json already points at 127.0.0.1:9001-9003
+# portal/subunits_config.local.json already points at 127.0.0.1:9001-9004
 cd portal
 DATABASE_URL=sqlite:////tmp/portal.db \
 SUBUNITS_CONFIG_PATH="$PWD/subunits_config.local.json" \

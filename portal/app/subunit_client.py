@@ -31,3 +31,23 @@ async def fetch_subunit_project(subunit: Subunit, local_id: str) -> dict | None:
         return None
     except httpx.HTTPError:
         return None
+
+
+async def push_subunit_project(subunit: Subunit, local_id: str, fields: dict) -> dict | None:
+    """Write fields to a subunit adaptor that supports it (currently only the
+    "custom notes" adaptor, which is backed by its own writable database).
+
+    Returns the adaptor's stored record on success, or None if the adaptor
+    is unreachable or rejects the write - callers should treat that as a
+    failed save, not silently succeed.
+    """
+    url = f"{subunit.base_url.rstrip('/')}/projects/{local_id}"
+    headers = {"X-API-Key": subunit.api_key}
+    try:
+        async with httpx.AsyncClient(timeout=config.SUBUNIT_REQUEST_TIMEOUT_SECONDS) as client:
+            response = await client.put(url, headers=headers, json=fields)
+        if response.status_code == 200:
+            return response.json()
+        return None
+    except httpx.HTTPError:
+        return None

@@ -10,9 +10,16 @@ from ..deps import require_employee, require_user
 from ..merge import MERGED_FIELDS, build_merged_project
 from ..models import Project, ProjectCustomer, ProjectFieldSource, ProjectLink, Subunit, User
 from ..seed import next_sllid
+from ..subunit_client import push_subunit_project
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates")
+
+# The "custom notes" subunit is backed by the portal's own writable
+# adaptor rather than a real PMS. It's linked exclusively through the
+# dedicated edit form below (local_id is always the project's own SLLID),
+# so it's excluded from the generic "pick a subunit to link" lists.
+CUSTOM_SUBUNIT_KEY = "custom"
 
 
 def _visible_projects(db: Session, user: User) -> list[Project]:
@@ -64,7 +71,12 @@ async def project_list(request: Request, user: User = Depends(require_user), db:
 
 @router.get("/projects/new", response_class=HTMLResponse)
 def project_new_form(request: Request, user: User = Depends(require_employee), db: Session = Depends(get_db)):
-    subunits = db.query(Subunit).order_by(Subunit.display_name).all()
+    subunits = (
+        db.query(Subunit)
+        .filter(Subunit.key != CUSTOM_SUBUNIT_KEY)
+        .order_by(Subunit.display_name)
+        .all()
+    )
     return templates.TemplateResponse(
         request, "project_new.html", {"user": user, "error": None, "subunits": subunits}
     )
@@ -77,7 +89,12 @@ async def project_new_submit(
     db: Session = Depends(get_db),
 ):
     form = await request.form()
-    subunits = db.query(Subunit).order_by(Subunit.display_name).all()
+    subunits = (
+        db.query(Subunit)
+        .filter(Subunit.key != CUSTOM_SUBUNIT_KEY)
+        .order_by(Subunit.display_name)
+        .all()
+    )
 
     sllid = next_sllid(db)
     project = Project(sllid=sllid, created_by_id=user.id)
@@ -110,11 +127,14 @@ async def project_detail(
 ):
     project = _get_visible_project_or_404(db, user, sllid)
     merged = await _build_merged(db, project)
+    custom_snapshot = next(
+        (s for s in merged.snapshots if s.subunit_key == CUSTOM_SUBUNIT_KEY), None
+    )
 
     unlinked_subunits = []
     if user.is_employee():
         linked_subunit_ids = {link.subunit_id for link in project.links}
-        query = db.query(Subunit)
+        query = db.query(Subunit).filter(Subunit.key != CUSTOM_SUBUNIT_KEY)
         if linked_subunit_ids:
             query = query.filter(~Subunit.id.in_(linked_subunit_ids))
         unlinked_subunits = query.order_by(Subunit.display_name).all()
@@ -127,6 +147,7 @@ async def project_detail(
             "project": project,
             "merged": merged,
             "unlinked_subunits": unlinked_subunits,
+            "custom_snapshot": custom_snapshot,
         },
     )
 
@@ -148,7 +169,7 @@ async def add_links(
 
     form = await request.form()
     linked_subunit_ids = {link.subunit_id for link in project.links}
-    query = db.query(Subunit)
+    query = db.query(Subunit).filter(Subunit.key != CUSTOM_SUBUNIT_KEY)
     if linked_subunit_ids:
         query = query.filter(~Subunit.id.in_(linked_subunit_ids))
     unlinked_subunits = query.order_by(Subunit.display_name).all()
@@ -186,7 +207,9 @@ def delete_link(
     link = db.get(ProjectLink, link_id)
     if link is None or link.project.sllid != sllid:
         raise HTTPException(status_code=404, detail="link not found")
-    if link.subunit_id != user.subunit_id:
+    # The custom-notes link isn't "owned" by any one subunit's employees -
+    # anyone can unlink it, same as anyone can edit its text.
+    if link.subunit.key != CUSTOM_SUBUNIT_KEY and link.subunit_id != user.subunit_id:
         raise HTTPException(status_code=403, detail="only the owning subunit can remove its own link")
 
     # Any field pinned to this subunit has nothing left to point at.
@@ -286,6 +309,62 @@ def grant_customer(
     if existing is None:
         db.add(ProjectCustomer(project_id=project.id, user_id=customer.id))
         db.commit()
+    return RedirectResponse(url=f"/projects/{sllid}", status_code=303)
+
+
+@router.post("/projects/{sllid}/custom/edit", response_class=HTMLResponse)
+async def edit_custom_text(
+    sllid: str,
+    title: str = Form(""),
+    description: str = Form(""),
+    pi: str = Form(""),
+    assignees: str = Form(""),
+    status: str = Form(""),
+    user: User = Depends(require_employee),
+    db: Session = Depends(get_db),
+):
+    """Save employee-authored text to the "custom notes" adaptor, linking
+    it to this project first if it isn't already (local_id is always the
+    project's own SLLID - there's nothing else to pick). Open to any
+    employee, same as adding any other subunit's link."""
+    project = db.query(Project).filter_by(sllid=sllid).first()
+    if project is None:
+        raise HTTPException(status_code=404, detail="project not found")
+
+    custom_subunit = db.query(Subunit).filter_by(key=CUSTOM_SUBUNIT_KEY).first()
+    if custom_subunit is None:
+        raise HTTPException(status_code=500, detail="custom notes subunit is not configured")
+
+    link = (
+        db.query(ProjectLink)
+        .filter_by(project_id=project.id, subunit_id=custom_subunit.id)
+        .first()
+    )
+    if link is None:
+        max_priority = max((l.priority for l in project.links), default=-1)
+        link = ProjectLink(
+            project_id=project.id,
+            subunit_id=custom_subunit.id,
+            local_id=project.sllid,
+            priority=max_priority + 1,
+            added_by_id=user.id,
+        )
+        db.add(link)
+        db.flush()
+
+    fields = {
+        "title": title.strip() or None,
+        "description": description.strip() or None,
+        "pi": pi.strip() or None,
+        "assignees": [a.strip() for a in assignees.split(",") if a.strip()],
+        "status": status.strip() or None,
+    }
+    result = await push_subunit_project(custom_subunit, project.sllid, fields)
+    if result is None:
+        db.rollback()
+        raise HTTPException(status_code=502, detail="custom notes adaptor is unavailable, try again")
+
+    db.commit()
     return RedirectResponse(url=f"/projects/{sllid}", status_code=303)
 
 
