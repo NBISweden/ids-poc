@@ -10,7 +10,7 @@ from each subunit's adaptor API at request time - see services/merge.py.
 import datetime
 import enum
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -119,6 +119,31 @@ class ProjectCustomer(Base):
 
     project: Mapped["Project"] = relationship(back_populates="customer_grants")
     user: Mapped["User"] = relationship()
+
+
+class SubunitDataCache(Base):
+    """Last known-good `GET /projects/{local_id}` response from a subunit's
+    adaptor, used as a fallback when the live fetch fails (see
+    subunit_client.fetch_subunit_project) so a single subunit outage shows
+    stale data instead of blanking that subunit out entirely.
+
+    Not cleaned up when a ProjectLink is removed (same rough-edge tradeoff
+    as the custom-notes adaptor's own unlink behaviour) - re-linking the
+    same subunit/local_id will just overwrite it on the next live fetch.
+    """
+
+    __tablename__ = "subunit_data_cache"
+    __table_args__ = (UniqueConstraint("subunit_id", "local_id", name="uq_subunit_cache"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    subunit_id: Mapped[int] = mapped_column(ForeignKey("subunits.id"))
+    local_id: Mapped[str] = mapped_column(String(128))
+    data: Mapped[dict] = mapped_column(JSON)
+    fetched_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime, default=datetime.datetime.utcnow
+    )
+
+    subunit: Mapped["Subunit"] = relationship()
 
 
 class ProjectFieldSource(Base):

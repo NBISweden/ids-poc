@@ -33,6 +33,9 @@
         </td>
         <td class="px-4 py-3">
           {{ merged.fields.title.value or "—" }}
+          {% if merged.snapshots|selectattr("stale")|list %}
+          <span class="text-amber-600 text-xs ml-1" title="One or more linked subunits are showing cached data">⚠</span>
+          {% endif %}
         </td>
         <td class="px-4 py-3">
           {% set status = merged.fields.status.value %}

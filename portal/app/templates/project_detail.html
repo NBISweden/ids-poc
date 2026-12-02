@@ -42,6 +42,14 @@
   {% endif %}
 </div>
 
+{% set stale_snaps = merged.snapshots|selectattr("stale")|list %}
+{% if stale_snaps %}
+<div class="mb-4 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-sm px-4 py-2">
+  ⚠ Showing last cached data for {{ stale_snaps|map(attribute="subunit_display_name")|join(", ") }} &mdash;
+  {{ "their adaptors are" if stale_snaps|length > 1 else "its adaptor is" }} currently unreachable.
+</div>
+{% endif %}
+
 <div class="bg-white border border-slate-200 rounded-xl shadow-sm p-6 mb-6">
   <h2 class="text-lg font-semibold mb-1">
     {{ merged.fields.title.value or "(no title available)" }}
@@ -130,8 +138,13 @@
         </td>
         <td class="px-4 py-2">{{ snap.data.status or "—" }}</td>
         <td class="px-4 py-2">
-          {% if snap.available %}
+          {% if snap.available and not snap.stale %}
           <span class="text-emerald-600 text-xs font-medium">● reachable</span>
+          {% elif snap.available and snap.stale %}
+          <span class="text-amber-600 text-xs font-medium"
+                title="Adaptor unreachable - showing the last copy fetched successfully">
+            ● cached{% if snap.cached_at %} ({{ snap.cached_at.strftime('%Y-%m-%d %H:%M') }} UTC){% endif %}
+          </span>
           {% else %}
           <span class="text-red-500 text-xs font-medium">● unavailable</span>
           {% endif %}
@@ -247,9 +260,14 @@
     <div class="border border-slate-100 rounded-lg p-3 text-xs">
       <div class="font-medium mb-1">{{ snap.subunit_display_name }} &middot; {{ snap.local_id }}</div>
       {% if snap.available %}
+      {% if snap.stale %}
+      <div class="text-amber-600 mb-1">
+        ⚠ stale - adaptor unreachable, showing cache{% if snap.cached_at %} from {{ snap.cached_at.strftime('%Y-%m-%d %H:%M') }} UTC{% endif %}
+      </div>
+      {% endif %}
       <pre class="whitespace-pre-wrap text-slate-600">{{ snap.data|tojson(indent=2) }}</pre>
       {% else %}
-      <div class="text-red-500">Adaptor unavailable or project not found at this subunit.</div>
+      <div class="text-red-500">Adaptor unavailable or project not found at this subunit, and no cached copy exists yet.</div>
       {% endif %}
     </div>
     {% endfor %}

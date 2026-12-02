@@ -57,7 +57,7 @@ def _field_sources_map(db: Session, project: Project) -> dict[str, str]:
 
 
 async def _build_merged(db: Session, project: Project):
-    return await build_merged_project(project, field_sources=_field_sources_map(db, project))
+    return await build_merged_project(project, db, field_sources=_field_sources_map(db, project))
 
 
 @router.get("/projects", response_class=HTMLResponse)

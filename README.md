@@ -99,6 +99,23 @@ overall). Pinning is per-project, per-field, stored in
 project, since reordering is meant to recompute everything from scratch;
 removing a subunit's link also clears any pin that pointed at it.
 
+### Caching / adaptor outages
+
+Every page load still tries each linked subunit's adaptor live first, but
+the portal also keeps the last successful `GET /projects/{local_id}`
+response per subunit/local_id in its own `subunit_data_cache` table. If an
+adaptor is unreachable, times out, or errors, the portal falls back to
+that cached copy instead of showing the subunit as blank - the merge
+logic, priority order, and field pinning all treat cached data exactly
+like live data. The UI marks it clearly though: a page banner and an
+amber "cached (timestamp)" badge (instead of green "reachable") wherever
+stale data is being shown, so nobody mistakes it for current. If an
+adaptor has never been reached successfully for a given local_id, there's
+nothing to fall back to and it still shows as "unavailable", same as
+before. The cache isn't cleaned up when a link is removed (same rough
+edge as the custom-notes adaptor's own unlink behaviour) - it's just
+unused until/unless that subunit/local_id is linked again.
+
 ### Custom notes
 
 Need to write something that doesn't exist in any subunit's PMS? The
@@ -243,8 +260,8 @@ granted access to SLL-0001 as a customer.
 
 This was verified end-to-end without Docker (auth, merge/priority logic,
 link CRUD, access control, per-field pinning, live xlsx reload, and
-graceful handling of an unreachable adaptor) by running each service
-directly:
+graceful fallback to cached data - including recovery - when a subunit
+adaptor goes down) by running each service directly:
 
 ```bash
 pip install -r adaptor/requirements.txt -r portal/requirements.txt \

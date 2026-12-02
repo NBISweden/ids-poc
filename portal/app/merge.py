@@ -13,7 +13,10 @@ subunit's record. Then, for each displayed field:
 """
 
 import asyncio
+import datetime
 from dataclasses import dataclass, field
+
+from sqlalchemy.orm import Session
 
 from .models import Project
 from .subunit_client import fetch_subunit_project
@@ -29,6 +32,8 @@ class SubunitSnapshot:
     local_id: str
     priority: int
     available: bool
+    stale: bool = False  # True if `data` is a cached copy, not a live response
+    cached_at: datetime.datetime | None = None  # when this data was actually produced by the adaptor
     data: dict = field(default_factory=dict)
 
 
@@ -47,17 +52,17 @@ class MergedProject:
 
 
 async def build_merged_project(
-    project: Project, field_sources: dict[str, str] | None = None
+    project: Project, db: Session, field_sources: dict[str, str] | None = None
 ) -> MergedProject:
     field_sources = field_sources or {}
     links = sorted(project.links, key=lambda link: link.priority)
 
     results = await asyncio.gather(
-        *(fetch_subunit_project(link.subunit, link.local_id) for link in links)
+        *(fetch_subunit_project(link.subunit, link.local_id, db) for link in links)
     )
 
     snapshots: list[SubunitSnapshot] = []
-    for link, data in zip(links, results):
+    for link, result in zip(links, results):
         snapshots.append(
             SubunitSnapshot(
                 link_id=link.id,
@@ -65,8 +70,10 @@ async def build_merged_project(
                 subunit_display_name=link.subunit.display_name,
                 local_id=link.local_id,
                 priority=link.priority,
-                available=data is not None,
-                data=data or {},
+                available=result.data is not None,
+                stale=result.stale,
+                cached_at=result.fetched_at,
+                data=result.data or {},
             )
         )
     snapshot_by_key = {snap.subunit_key: snap for snap in snapshots}
